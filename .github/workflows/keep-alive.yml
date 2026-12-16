@@ -1,0 +1,53 @@
+name: Supabase Keep Alive
+
+on:
+  schedule:
+    # Every 5 days at 08:00 UTC. Supabase free projects pause after ~7 days
+    # without activity, so this keeps a safe margin.
+    - cron: '0 8 */5 * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ping-supabase:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Ping Supabase (read-only, anon key only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Read the public config the site already ships to browsers.
+          # Only SUPABASE_URL + the publishable key are used here, sent as the
+          # apikey header only (sb_publishable_ keys are not JWTs, so no
+          # Authorization Bearer header).
+          # Never add a service_role / secret key to this workflow.
+          SUPABASE_URL="$(grep -E 'SUPABASE_URL[[:space:]]*:' js/config.js | head -n1 | sed -E 's/.*:[[:space:]]*["'"'"']([^"'"'"']+)["'"'"'].*/\1/')"
+          SUPABASE_ANON_KEY="$(grep -E 'SUPABASE_ANON_KEY[[:space:]]*:' js/config.js | head -n1 | sed -E 's/.*:[[:space:]]*["'"'"']([^"'"'"']+)["'"'"'].*/\1/')"
+          if [ -z "$SUPABASE_URL" ] || [ -z "$SUPABASE_ANON_KEY" ]; then
+            echo "::error::Could not parse SUPABASE_URL / SUPABASE_ANON_KEY from js/config.js"
+            exit 1
+          fi
+          echo "Pinging Supabase project (read-only select, limit 1)..."
+          http_code="$(curl -sS -o /tmp/keepalive-body.txt -w '%{http_code}' \
+            "${SUPABASE_URL}/rest/v1/site_settings?select=id&limit=1" \
+            -H "apikey: ${SUPABASE_ANON_KEY}")"
+          echo "site_settings HTTP ${http_code}"
+          if [ "$http_code" -lt 200 ] || [ "$http_code" -ge 300 ]; then
+            echo "::warning::site_settings ping returned HTTP ${http_code} (check anon SELECT grant / RLS in Supabase)."
+            cat /tmp/keepalive-body.txt || true
+          fi
+          auth_code="$(curl -sS -o /dev/null -w '%{http_code}' "${SUPABASE_URL}/auth/v1/health" -H "apikey: ${SUPABASE_ANON_KEY}")"
+          echo "auth health HTTP ${auth_code}"
+          if { [ "$http_code" -ge 200 ] && [ "$http_code" -lt 300 ]; } || \
+             { [ "$auth_code" -ge 200 ] && [ "$auth_code" -lt 300 ]; }; then
+            echo "Supabase keep-alive OK."
+          else
+            echo "::error::Supabase keep-alive failed (site_settings=${http_code}, auth=${auth_code})"
+            exit 1
+          fi
