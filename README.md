@@ -62,7 +62,7 @@ kittydark-hub/
 
 ## 🌐 线上地址与保活
 
-- GitHub Pages：https://antoni62622739304847484040-commits.github.io/kittydark-hub/
+- GitHub Pages：https://lokkkkitty.github.io/kittydark-hub/
 - 防休眠：`.github/workflows/keep-alive.yml` 每 5 天（cron `0 8 */5 * *`，UTC 08:00）自动只读 ping 一次 Supabase，也可在 Actions 页面手动 `Run workflow`。
 
 ## ⚠️ 访客读不到数据时（anon 授权）
